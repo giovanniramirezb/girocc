@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="robots" content="noindex, nofollow">
+<title>Girocc · reproductor</title>
+<style>html,body{margin:0;width:100%;height:100%;background:#000;overflow:hidden}#p{width:100%;height:100%}</style>
+</head>
+<body>
+<div id="p"></div>
+<script>
+/* Reproductor de YouTube para la app Girocc (LG webOS).
+   YouTube solo permite su reproductor dentro de una página web; la app carga esta página en un iframe
+   y la controla con mensajes. Solo obedece a la ventana que la contiene. */
+(function () {
+  var parentWin = window.parent, player = null, ready = false, pending = null;
+  var q = {};
+  location.search.replace(/^\?/, "").split("&").forEach(function (kv) {
+    if (!kv) return; var i = kv.indexOf("="); q[decodeURIComponent(kv.slice(0, i < 0 ? kv.length : i))] = i < 0 ? "" : decodeURIComponent(kv.slice(i + 1));
+  });
+  function tell(m) { if (parentWin && parentWin !== window) parentWin.postMessage(JSON.stringify(m), "*"); }
+
+  window.addEventListener("message", function (e) {
+    if (e.source !== parentWin) return;
+    var m; try { m = JSON.parse(e.data); } catch (x) { return; }
+    if (!m || !m.cmd) return;
+    if (!ready) { pending = m; return; }
+    run(m);
+  });
+  function run(m) {
+    switch (m.cmd) {
+      case "load": player.loadVideoById({ videoId: m.v, startSeconds: m.start || 0 }); break;
+      case "play": player.playVideo(); break;
+      case "pause": player.pauseVideo(); break;
+      case "toggle": player.getPlayerState() === 1 ? player.pauseVideo() : player.playVideo(); break;
+      case "seek": player.seekTo(Math.max(0, m.t), true); break;
+      case "stop": player.stopVideo(); break;
+      case "volume": player.unMute(); player.setVolume(m.v); break;
+      case "mute": player.mute(); break;
+    }
+  }
+  setInterval(function () {
+    if (!ready || !player.getCurrentTime) return;
+    tell({ ev: "time", t: player.getCurrentTime(), d: player.getDuration(), s: player.getPlayerState(),
+      b: player.getVideoLoadedFraction ? player.getVideoLoadedFraction() : 0 });
+  }, 1000);
+
+  window.onYouTubeIframeAPIReady = function () {
+    player = new YT.Player("p", {
+      videoId: q.v || "", width: "100%", height: "100%",
+      playerVars: { autoplay: 1, controls: 0, rel: 0, playsinline: 1, fs: 0, iv_load_policy: 3, disablekb: 1,
+        start: parseInt(q.t || "0", 10) || 0, mute: q.mute ? 1 : 0, cc_load_policy: 0, hl: "es" },
+      events: {
+        onReady: function () { ready = true; tell({ ev: "ready" }); if (pending) { run(pending); pending = null; } },
+        onStateChange: function (e) { tell({ ev: "state", s: e.data }); },
+        onError: function (e) { tell({ ev: "error", c: e.data }); }
+      }
+    });
+  };
+  var tag = document.createElement("script");
+  tag.src = "https://www.youtube.com/iframe_api";
+  tag.onerror = function () { tell({ ev: "error", c: "api" }); };
+  document.head.appendChild(tag);
+})();
+</script>
+</body>
+</html>
